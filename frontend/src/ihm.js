@@ -15,7 +15,7 @@ import { fmtOctets, fmtDuree } from './format.js';
 import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, YouTubeDisponible, ChercherYouTube, ImporterYouTube, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
 import { creerLecteur, fmtTemps } from './lecteur.js';
@@ -152,6 +152,7 @@ function shell() {
       <section class="view" id="histoires" role="tabpanel">
         <h1 class="page-title">${t('ihm_perso_titre')}</h1>
         <p class="lead">${t('ihm_perso_lead')}</p>
+        <div id="ytWrap"></div>
         <div id="persoWrap"></div>
       </section>
       <section class="view" id="boite" role="tabpanel">
@@ -1470,7 +1471,7 @@ export async function monterIHM(app) {
     if (view === 'accueil') rafraichirEcoutes(); // lecture locale, sans reseau
     if (view !== 'histoires') lecteurPerso.arreter(); // pas de lecture "fantome" hors de la vue
     // Mes histoires : rechargement a chaque ouverture (liste courte, toujours fraiche).
-    if (view === 'histoires') chargerPerso();
+    if (view === 'histoires') { chargerPerso(); chargerYouTube(); }
   }
   tabs.forEach((tb) => tb.addEventListener('click', () => show(tb.getAttribute('data-view'))));
 
@@ -1603,6 +1604,76 @@ export async function monterIHM(app) {
     }
     persoBusy = false;
     await chargerPerso();
+  }
+  // ---- YouTube : recherche, puis import comme une histoire perso ----
+  // Le backend pilote yt-dlp + ffmpeg (installes a part) ; l'audio importe
+  // rejoint "Mes histoires" et s'ajoute a la boite comme un fichier local.
+  let ytDispo = false, ytMonte = false, ytEtat = 'repos', ytMsg = '';
+  let ytResultats = [];
+  const ytEnCours = new Set(), ytFaits = new Set();
+  async function chargerYouTube() {
+    const w = q('#ytWrap'); if (!w) return;
+    const avant = ytDispo;
+    if (!ytDispo) { try { ytDispo = !!(await YouTubeDisponible()); } catch (_) { ytDispo = false; } }
+    if (!ytMonte || avant !== ytDispo) monterYouTube(w);
+  }
+  function monterYouTube(w) {
+    ytMonte = true;
+    if (!ytDispo) {
+      w.innerHTML = '<div class="yt-box"><h2 class="yt-titre">YouTube</h2><p class="yt-note">' + esc(t('ihm_yt_outils')) + '</p>'
+        + '<code class="yt-cmd">brew install yt-dlp ffmpeg deno</code></div>';
+      return;
+    }
+    w.innerHTML = '<div class="yt-box"><h2 class="yt-titre">YouTube</h2>'
+      + '<form class="yt-form" id="ytForm"><div class="search">'
+      + '<svg class="mag" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg>'
+      + '<input id="ytInput" type="search" placeholder="' + escAttr(t('ihm_yt_ph')) + '" aria-label="' + escAttr(t('ihm_yt_ph')) + '"></div>'
+      + '<button class="ep-add yt-go" type="submit">' + esc(t('ihm_yt_chercher')) + '</button></form>'
+      + '<div id="ytRes"></div></div>';
+    w.querySelector('#ytForm').addEventListener('submit', (ev) => { ev.preventDefault(); chercherYouTube(w.querySelector('#ytInput').value); });
+    w.querySelector('#ytRes').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-yt]'); if (b && !b.disabled) importerYouTube(b.getAttribute('data-yt'));
+    });
+    renderResYouTube();
+  }
+  async function chercherYouTube(requete) {
+    requete = (requete || '').trim(); if (!requete || ytEtat === 'charge') return;
+    ytEtat = 'charge'; ytMsg = ''; renderResYouTube();
+    try { ytResultats = (await ChercherYouTube(requete)) || []; ytEtat = 'ok'; }
+    catch (e) { ytResultats = []; ytEtat = 'erreur'; ytMsg = msgErreur(e); }
+    renderResYouTube();
+  }
+  function ligneYouTube(r) {
+    let action;
+    if (ytFaits.has(r.id)) action = '<span class="yt-fait">✓ ' + esc(t('ihm_yt_ajoute')) + '</span>';
+    else if (ytEnCours.has(r.id)) action = '<button class="ep-add loading" disabled>' + esc(t('ihm_yt_en_cours')) + '</button>';
+    else action = '<button class="ep-add" data-yt="' + escAttr(r.id) + '">' + esc(t('ihm_add')) + '</button>';
+    const img = imgCat(r.vignette, false);
+    return '<li class="yt-item">' + (img ? '<img loading="lazy" decoding="async" src="' + escAttr(img) + '" alt="">' : '<span class="yt-ph"></span>')
+      + '<div class="yt-txt"><b>' + esc(r.titre) + '</b><span>' + esc([r.chaine, r.duree ? fmtTemps(r.duree) : ''].filter(Boolean).join(' · ')) + '</span></div>'
+      + action + '</li>';
+  }
+  function renderResYouTube() {
+    const res = q('#ytRes'); if (!res) return;
+    let h = ytMsg ? '<p class="yt-note err">' + esc(ytMsg) + '</p>' : '';
+    if (ytEtat === 'charge') h += '<div class="yt-spin"><div class="spin"></div></div>';
+    else if (ytEtat === 'ok' && !ytResultats.length) h += '<p class="yt-note">' + esc(t('ihm_yt_aucun')) + '</p>';
+    else if (ytResultats.length) h += '<p class="yt-note">' + esc(t('ihm_yt_aide')) + '</p><ul class="yt-liste">' + ytResultats.map(ligneYouTube).join('') + '</ul>';
+    res.innerHTML = h;
+  }
+  async function importerYouTube(id) {
+    const r = ytResultats.find((x) => x.id === id); if (!r || ytEnCours.has(id)) return;
+    ytEnCours.add(id); ytMsg = ''; renderResYouTube();
+    try {
+      await ImporterYouTube(r.id, r.titre);
+      ytFaits.add(id);
+      await chargerPerso();
+    } catch (e) {
+      ytMsg = t('ihm_yt_import_err', { titre: r.titre }) + ' ' + msgErreur(e);
+    } finally {
+      ytEnCours.delete(id);
+      renderResYouTube();
+    }
   }
   async function safePerso() { try { return (await ListerHistoiresPerso()) || []; } catch (_) { return []; } }
   async function supprimerPerso(h) {

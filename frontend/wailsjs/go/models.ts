@@ -567,3 +567,28 @@ export namespace playlist {
 
 }
 
+export namespace youtube {
+	
+	export class Resultat {
+	    id: string;
+	    titre: string;
+	    chaine: string;
+	    duree: number;
+	    vignette: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Resultat(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.titre = source["titre"];
+	        this.chaine = source["chaine"];
+	        this.duree = source["duree"];
+	        this.vignette = source["vignette"];
+	    }
+	}
+
+}
+

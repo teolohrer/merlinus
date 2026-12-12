@@ -3,6 +3,7 @@
 import {playlist} from '../models';
 import {app} from '../models';
 import {itunes} from '../models';
+import {youtube} from '../models';
 import {device} from '../models';
 
 export function ArbreBoite(arg1:string):Promise<Array<playlist.Node>>;
@@ -14,6 +15,8 @@ export function ArreterVeille():Promise<void>;
 export function Boites():Promise<Array<app.Boite>>;
 
 export function CatalogueInitial(arg1:string):Promise<Array<itunes.Podcast>>;
+
+export function ChercherYouTube(arg1:string):Promise<Array<youtube.Resultat>>;
 
 export function DefinirHoraires(arg1:string,arg2:device.Horaires):Promise<void>;
 
@@ -48,6 +51,8 @@ export function EtatSauvegarde(arg1:string):Promise<app.EtatSauvegarde>;
 export function EtatsBoite(arg1:string):Promise<app.EtatsUUID>;
 
 export function ImporterHistoirePerso():Promise<Array<app.HistoirePerso>>;
+
+export function ImporterYouTube(arg1:string,arg2:string):Promise<app.HistoirePerso>;
 
 export function Internet():Promise<boolean>;
 
@@ -94,3 +99,5 @@ export function TelechargerImageSerie(arg1:string,arg2:string):Promise<app.Resul
 export function VerifierMiseAJour():Promise<app.MiseAJour>;
 
 export function Version():Promise<string>;
+
+export function YouTubeDisponible():Promise<boolean>;

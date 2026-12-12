@@ -22,6 +22,10 @@ export function CatalogueInitial(arg1) {
   return window['go']['app']['App']['CatalogueInitial'](arg1);
 }
 
+export function ChercherYouTube(arg1) {
+  return window['go']['app']['App']['ChercherYouTube'](arg1);
+}
+
 export function DefinirHoraires(arg1, arg2) {
   return window['go']['app']['App']['DefinirHoraires'](arg1, arg2);
 }
@@ -88,6 +92,10 @@ export function EtatsBoite(arg1) {
 
 export function ImporterHistoirePerso() {
   return window['go']['app']['App']['ImporterHistoirePerso']();
+}
+
+export function ImporterYouTube(arg1, arg2) {
+  return window['go']['app']['App']['ImporterYouTube'](arg1, arg2);
 }
 
 export function Internet() {
@@ -180,4 +188,8 @@ export function VerifierMiseAJour() {
 
 export function Version() {
   return window['go']['app']['App']['Version']();
+}
+
+export function YouTubeDisponible() {
+  return window['go']['app']['App']['YouTubeDisponible']();
 }
