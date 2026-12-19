@@ -15,7 +15,7 @@ import { fmtOctets, fmtDuree } from './format.js';
 import { creerVueArbre } from './arbreboite.js';
 import { creerDecouverte } from './decouverte.js';
 
-import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, YouTubeDisponible, ChercherYouTube, ImporterYouTube, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
+import { EtatBoite, CatalogueInitial, RechercheCatalogue, EpisodesSerie, Internet, ArbreBoite, ArbreTravail, EnregistrerArbreTravail, Boites, NommerBoite, DemarrerVeille, PublierEditions, DefinirWifi, DefinirHoraires, LireHoraires, LireFavoris, LireEcoutes, RegleHeure, DernieresEcoutes, EjecterBoite, EtatSauvegarde, RestaurerBoite, RetirerBoite, SupprimerBoite, TelechargerEpisode, TelechargerImageSerie, EtatsBoite, EditionsEnAttente, EstimationStockage, LireStockage, TaillesArbre, EnregistrerSuivi, NouveautesAccueil, ImporterHistoirePerso, ListerHistoiresPerso, SupprimerHistoirePerso, DefinirIllustrationPerso, RenommerHistoirePerso, YouTubeDisponible, ChercherYouTube, ApercuYouTube, ImporterYouTube, VerifierMiseAJour, JournaliserIHM } from '../wailsjs/go/app/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 import { creerListeVirtuelle } from './vliste.js';
 import { creerLecteur, fmtTemps } from './lecteur.js';
@@ -1608,9 +1608,13 @@ export async function monterIHM(app) {
   // ---- YouTube : recherche, puis import comme une histoire perso ----
   // Le backend pilote yt-dlp + ffmpeg (installes a part) ; l'audio importe
   // rejoint "Mes histoires" et s'ajoute a la boite comme un fichier local.
+  // Artiste et morceau sont saisis a part : concatenes pour YouTube, ils
+  // servent aussi a retrouver le morceau sur Deezer (titre + pochette). Chaque
+  // ligne montre l'apercu exact : image 128x128 et titre tels que sur la boite.
   let ytDispo = false, ytMonte = false, ytEtat = 'repos', ytMsg = '';
-  let ytResultats = [];
+  let ytResultats = [], ytSaisie = { artiste: '', morceau: '' }, ytGen = 0;
   const ytEnCours = new Set(), ytFaits = new Set();
+  const ytApercus = new Map(), ytChoix = new Map(); // id -> apercu ; id -> 'deezer' | 'youtube'
   async function chargerYouTube() {
     const w = q('#ytWrap'); if (!w) return;
     const avant = ytDispo;
@@ -1624,52 +1628,103 @@ export async function monterIHM(app) {
         + '<code class="yt-cmd">brew install yt-dlp ffmpeg deno</code></div>';
       return;
     }
+    const champ = (id, ph) => '<div class="search"><input id="' + id + '" type="search" placeholder="' + escAttr(t(ph)) + '" aria-label="' + escAttr(t(ph)) + '"></div>';
     w.innerHTML = '<div class="yt-box"><h2 class="yt-titre">YouTube</h2>'
-      + '<form class="yt-form" id="ytForm"><div class="search">'
-      + '<svg class="mag" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg>'
-      + '<input id="ytInput" type="search" placeholder="' + escAttr(t('ihm_yt_ph')) + '" aria-label="' + escAttr(t('ihm_yt_ph')) + '"></div>'
+      + '<form class="yt-form" id="ytForm">' + champ('ytArtiste', 'ihm_yt_artiste') + champ('ytMorceau', 'ihm_yt_morceau')
       + '<button class="ep-add yt-go" type="submit">' + esc(t('ihm_yt_chercher')) + '</button></form>'
       + '<div id="ytRes"></div></div>';
-    w.querySelector('#ytForm').addEventListener('submit', (ev) => { ev.preventDefault(); chercherYouTube(w.querySelector('#ytInput').value); });
+    w.querySelector('#ytForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      chercherYouTube(w.querySelector('#ytArtiste').value, w.querySelector('#ytMorceau').value);
+    });
     w.querySelector('#ytRes').addEventListener('click', (ev) => {
-      const b = ev.target.closest('[data-yt]'); if (b && !b.disabled) importerYouTube(b.getAttribute('data-yt'));
+      const b = ev.target.closest('[data-yt]'); if (b && !b.disabled) { importerYouTube(b.getAttribute('data-yt')); return; }
+      const s = ev.target.closest('[data-yt-bascule]');
+      if (s) {
+        const id = s.getAttribute('data-yt-bascule');
+        ytChoix.set(id, ytChoix.get(id) === 'youtube' ? 'deezer' : 'youtube');
+        renderResYouTube();
+      }
     });
     renderResYouTube();
   }
-  async function chercherYouTube(requete) {
-    requete = (requete || '').trim(); if (!requete || ytEtat === 'charge') return;
-    ytEtat = 'charge'; ytMsg = ''; renderResYouTube();
-    try { ytResultats = (await ChercherYouTube(requete)) || []; ytEtat = 'ok'; }
+  async function chercherYouTube(artiste, morceau) {
+    artiste = (artiste || '').trim(); morceau = (morceau || '').trim();
+    if ((!artiste && !morceau) || ytEtat === 'charge') return;
+    const gen = ++ytGen;
+    ytSaisie = { artiste, morceau };
+    ytEtat = 'charge'; ytMsg = ''; ytApercus.clear(); ytChoix.clear(); renderResYouTube();
+    try { ytResultats = (await ChercherYouTube(artiste, morceau)) || []; ytEtat = 'ok'; }
     catch (e) { ytResultats = []; ytEtat = 'erreur'; ytMsg = msgErreur(e); }
     renderResYouTube();
+    chargerApercus(gen);
+  }
+  // Apercus calcules 4 par 4 (recherche Deezer + images), affiches au fil de l'eau.
+  async function chargerApercus(gen) {
+    const file = ytResultats.slice();
+    const ouvrier = async () => {
+      for (let r = file.shift(); r; r = file.shift()) {
+        let ap = null;
+        try { ap = await ApercuYouTube(r, ytSaisie.artiste, ytSaisie.morceau); } catch (_) { ap = null; }
+        if (gen !== ytGen) return; // nouvelle recherche entre-temps
+        ytApercus.set(r.id, ap || { id: r.id, youtube: { titre: r.titre, titreBoite: r.titre, detail: r.chaine, image: '' } });
+        renderResYouTube();
+      }
+    };
+    await Promise.all([ouvrier(), ouvrier(), ouvrier(), ouvrier()]);
+  }
+  function varianteYouTube(id) {
+    const ap = ytApercus.get(id); if (!ap) return null;
+    const deezer = !!ap.deezer && ytChoix.get(id) !== 'youtube';
+    return { v: deezer ? ap.deezer : ap.youtube, deezer, bascule: !!ap.deezer };
   }
   function ligneYouTube(r) {
     let action;
     if (ytFaits.has(r.id)) action = '<span class="yt-fait">✓ ' + esc(t('ihm_yt_ajoute')) + '</span>';
     else if (ytEnCours.has(r.id)) action = '<button class="ep-add loading" disabled>' + esc(t('ihm_yt_en_cours')) + '</button>';
     else action = '<button class="ep-add" data-yt="' + escAttr(r.id) + '">' + esc(t('ihm_add')) + '</button>';
-    const img = imgCat(r.vignette, false);
-    return '<li class="yt-item">' + (img ? '<img loading="lazy" decoding="async" src="' + escAttr(img) + '" alt="">' : '<span class="yt-ph"></span>')
-      + '<div class="yt-txt"><b>' + esc(r.titre) + '</b><span>' + esc([r.chaine, r.duree ? fmtTemps(r.duree) : ''].filter(Boolean).join(' · ')) + '</span></div>'
+    const ch = varianteYouTube(r.id);
+    const duree = r.duree ? fmtTemps(r.duree) : '';
+    let img, titre, detail, bascule = '';
+    if (!ch) { // apercu en cours : vignette brute en attendant
+      const brute = imgCat(r.vignette, false);
+      img = brute ? '<img class="yt-attente" loading="lazy" decoding="async" src="' + escAttr(brute) + '" alt="">' : '<span class="yt-ph"></span>';
+      titre = '<b>' + esc(r.titre) + '</b>';
+      detail = [r.chaine, duree].filter(Boolean).join(' · ');
+    } else {
+      const v = ch.v;
+      img = v.image ? '<img src="' + escAttr(v.image) + '" alt="">' : '<span class="yt-ph"></span>';
+      titre = '<b title="' + escAttr(v.titre) + '">' + esc(v.titreBoite) + '</b>';
+      detail = [(ch.deezer ? 'Deezer' : 'YouTube') + (v.detail ? ' · ' + v.detail : ''), duree].filter(Boolean).join(' · ');
+      if (ch.bascule) bascule = '<button class="yt-bascule" type="button" data-yt-bascule="' + escAttr(r.id) + '">'
+        + esc(t(ch.deezer ? 'ihm_yt_version_yt' : 'ihm_yt_version_dz')) + '</button>';
+    }
+    return '<li class="yt-item">' + img
+      + '<div class="yt-txt">' + titre + '<span>' + esc(detail) + '</span>'
+      + (ch ? '<span class="yt-video">' + esc(t('ihm_yt_video', { titre: r.titre })) + '</span>' : '') + bascule + '</div>'
       + action + '</li>';
   }
   function renderResYouTube() {
     const res = q('#ytRes'); if (!res) return;
+    const liste = res.querySelector('.yt-liste'), defil = liste ? liste.scrollTop : 0;
     let h = ytMsg ? '<p class="yt-note err">' + esc(ytMsg) + '</p>' : '';
     if (ytEtat === 'charge') h += '<div class="yt-spin"><div class="spin"></div></div>';
     else if (ytEtat === 'ok' && !ytResultats.length) h += '<p class="yt-note">' + esc(t('ihm_yt_aucun')) + '</p>';
     else if (ytResultats.length) h += '<p class="yt-note">' + esc(t('ihm_yt_aide')) + '</p><ul class="yt-liste">' + ytResultats.map(ligneYouTube).join('') + '</ul>';
     res.innerHTML = h;
+    const nouvelle = res.querySelector('.yt-liste'); if (nouvelle) nouvelle.scrollTop = defil;
   }
   async function importerYouTube(id) {
     const r = ytResultats.find((x) => x.id === id); if (!r || ytEnCours.has(id)) return;
+    const ch = varianteYouTube(id);
+    const nom = ch ? ch.v.titre : r.titre;
     ytEnCours.add(id); ytMsg = ''; renderResYouTube();
     try {
-      await ImporterYouTube(r.id, r.titre);
+      await ImporterYouTube(r, ytSaisie.artiste, ytSaisie.morceau, !ch || ch.deezer);
       ytFaits.add(id);
       await chargerPerso();
     } catch (e) {
-      ytMsg = t('ihm_yt_import_err', { titre: r.titre }) + ' ' + msgErreur(e);
+      ytMsg = t('ihm_yt_import_err', { titre: nom }) + ' ' + msgErreur(e);
     } finally {
       ytEnCours.delete(id);
       renderResYouTube();

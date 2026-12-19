@@ -151,6 +151,10 @@ func nettoyerTitreBoite(t string) string {
 // dans la police de la boite, BUGS.md B9).
 const ellipseBoite = "..."
 
+// TitreBoite : un titre tel qu'il sera ecrit sur la boite (nettoye puis borne
+// a MaxTitreOctets), pour l'apercu avant import.
+func TitreBoite(t string) string { return tronquerTitre(nettoyerTitreBoite(t)) }
+
 // tronquerTitre borne un titre a 63 octets sur une frontiere de rune, avec une
 // ellipse.
 func tronquerTitre(t string) string {

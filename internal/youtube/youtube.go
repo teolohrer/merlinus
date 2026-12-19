@@ -173,7 +173,10 @@ func analyserRecherche(data []byte) ([]Resultat, error) {
 
 // VignetteURL : vignette 320x180 (16:9, sans bandes noires, contrairement a
 // hqdefault qui est en 4:3).
-func VignetteURL(id string) string { return "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg" }
+func VignetteURL(id string) string { return baseVignettes + id + "/mqdefault.jpg" }
+
+// baseVignettes : racine des vignettes YouTube (remplacee dans les tests).
+var baseVignettes = "https://i.ytimg.com/vi/"
 
 // Telecharger extrait l'audio d'une video dans dossier et renvoie le chemin
 // du .m4a produit (AAC-LC). Le dossier doit exister ; l'appelant le supprime.

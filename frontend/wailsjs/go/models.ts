@@ -569,6 +569,58 @@ export namespace playlist {
 
 export namespace youtube {
 	
+	export class Variante {
+	    titre: string;
+	    titreBoite: string;
+	    detail: string;
+	    image: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Variante(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.titre = source["titre"];
+	        this.titreBoite = source["titreBoite"];
+	        this.detail = source["detail"];
+	        this.image = source["image"];
+	    }
+	}
+	export class Apercu {
+	    id: string;
+	    deezer?: Variante;
+	    youtube: Variante;
+	
+	    static createFrom(source: any = {}) {
+	        return new Apercu(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.deezer = this.convertValues(source["deezer"], Variante);
+	        this.youtube = this.convertValues(source["youtube"], Variante);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Resultat {
 	    id: string;
 	    titre: string;
